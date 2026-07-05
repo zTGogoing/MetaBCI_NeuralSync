@@ -123,16 +123,16 @@ class LsLPort:
     def __init__(self) -> None:
         self.info = StreamInfo(
             name='LSLMarkerStream',
-            type='Marker',
+            type='Markers',
             channel_count=1,
             nominal_srate=0,
-            channel_format='cf_int16')
+            channel_format='string')
         self.outlet = StreamOutlet(self.info)
 
     def setData(self, label):
         # We don't need 0 trigger before a int trigger
         if str(label) != '0':
-            self.outlet.push_sample(str(label))
+            self.outlet.push_sample([str(label)])
 
 
 def _check_array_like(value, length=None):

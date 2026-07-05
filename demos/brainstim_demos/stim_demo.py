@@ -22,7 +22,7 @@ if __name__ == "__main__":
         distance=60,  # width 显示器尺寸cm; distance 受试者与显示器间的距离
         verbose=False,
     )
-    mon.setSizePix([1920, 1080])  # 显示器的分辨率
+    mon.setSizePix([2560, 1440])  # 显示器的分辨率
     mon.save()
     bg_color_warm = np.array([0, 0, 0])
     win_size = np.array([1920, 1080])
@@ -47,7 +47,7 @@ if __name__ == "__main__":
     n_elements, rows, columns = 20, 4, 5  # n_elements 指令数量;  rows 行;  columns 列
     stim_length, stim_width = 200, 200  # ssvep单指令的尺寸
     stim_color, tex_color = [1, 1, 1], [1, 1, 1]  # 指令的颜色，文字的颜色
-    fps = 240  # 屏幕刷新率
+    fps = 180  # 屏幕刷新率
     stim_time = 2  # 刺激时长
     stim_opacities = 1  # 刺激对比度
     freqs = np.arange(8, 16, 0.4)  # 指令的频率
@@ -80,7 +80,7 @@ if __name__ == "__main__":
     index_time = 1  # 提示时长，转移视线
     rest_time = 0.5  # 提示后的休息时长
     response_time = 1  # 在线反馈
-    port_addr = "COM8"  #  0xdefc                                  # 采集主机端口
+    port_addr = "None"  #  0xdefc  "COM8"                                # 采集主机端口
     port_addr = None  #  0xdefc
     nrep = 2  # block数目
     lsl_source_id = "meta_online_worker"  # None                 # source id
@@ -172,7 +172,7 @@ if __name__ == "__main__":
     """
     n_elements, rows, columns = 36, 6, 6  # n_elements 指令数量;  rows 行;  columns 列
     tex_color = [1, 1, 1]  # 文字的颜色
-    fps = 240  # 屏幕刷新率
+    fps = 180  # 屏幕刷新率
     stim_duration = 0.1
     stim_ISI = 0.075
     stim_round = 6  # 单指令刺激轮次
@@ -193,7 +193,7 @@ if __name__ == "__main__":
     index_time = 0.5  # 提示时长，转移视线
     response_time = 2  # 在线反馈
     rest_time = 0.5  # 提示后的休息时长
-    port_addr = "COM8"  #  0xdefc                                  # 采集主机端口
+    port_addr = "None"  #  0xdefc       COM8                           # 采集主机端口
     nrep = 1  # block数目
     lsl_source_id = "meta_online_worker"  # None                 # source id
     online = False  # True                                       # 在线实验的标志
@@ -216,7 +216,7 @@ if __name__ == "__main__":
     """
     MI
     """
-    fps = 240  # 屏幕刷新率
+    fps = 180  # 屏幕刷新率
     text_pos = (0.0, 0.0)  # 提示文本位置
     left_pos = [[-480, 0.0]]  # 左手位置
     right_pos = [[480, 0.0]]  # 右手位置
@@ -249,7 +249,7 @@ if __name__ == "__main__":
     rest_time = 1  # 提示后的休息时长
     image_time = 4  # 想象时长
     response_time = 2  # 在线反馈
-    port_addr = "COM8"  #  0xdefc                                  # 采集主机端口
+    port_addr = "None"  #  0xdefc       COM8                           # 采集主机端口
     nrep = 15  # block数目
     lsl_source_id = "meta_online_worker"  # source id
     online = False  # True                                       # 在线实验的标志
@@ -336,7 +336,7 @@ if __name__ == "__main__":
     n_members = 8
     stim_length, stim_width = 150, 150
     stim_color, tex_color = [1, 1, 1], [1, 1, 1]
-    fps = 240
+    fps = 180
     stim_time_member = 0.5
     stim_opacities = [1]
     freqs = np.array(

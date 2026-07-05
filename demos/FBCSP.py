@@ -15,6 +15,11 @@ ws=[(2,10),(6,14),(10,32)]
 filterbank = generate_filterbank(wp,ws,srate=128,order=4,rp=0.5)
 
 dataset = AlexMI()
+print(dataset.data_path(
+    subject=3,
+    path=r"D:\WorkingFolder\ZhutaoLi\MetaBCI_Data",
+    update_path=True
+))
 paradigm = MotorImagery(
     channels=None,
     events=['right_hand', 'feet'],

@@ -251,7 +251,7 @@ class BaseAmplifier:
 
     def up_worker(self, name):
         logger_amp.info("up worker-{}".format(name))
-        self._workers['feedback_worker'].start()
+        self._workers[name].start()
 
     def down_worker(self, name):
         logger_amp.info("down worker-{}".format(name))
@@ -892,7 +892,7 @@ class MarkerInlet(LSLInlet):
             return []
 
 
-class LSLapps():
+class LSLapps(BaseAmplifier):
     """An amplifier implementation for Lab streaming layer (LSL) apps.
     LSL ref as: https://github.com/sccn/labstreaminglayer
     The LSL provides many builded apps for communiacting with varities
@@ -919,14 +919,16 @@ class LSLapps():
         self.streams_count = 0
         self.pending_stream = []
         self.data_response = np.zeros(1)
+        self._stream_checker_exit = threading.Event()
         self.bg_stream_checker = pylsl.ContinuousResolver()
         time.sleep(1.5)
         self.stream_checker_threading = threading.Thread(
             target=self.stream_checker, name="stream_checker")
+        self.stream_checker_threading.daemon = True
         self.stream_checker_threading.start()
 
     def stream_checker(self):
-        while True:
+        while not self._stream_checker_exit.is_set():
             streams = self.bg_stream_checker.results()
             if len(streams) != self.streams_count:
                 self.streams_count = len(streams)
@@ -935,6 +937,7 @@ class LSLapps():
                         if info.nominal_srate() != pylsl.IRREGULAR_RATE \
                                 or info.channel_format() != pylsl.cf_string:
                             print('Invalid marker stream ' + info.name())
+                            continue
                         print('Adding marker inlet: ' + info.name())
                         self.marker_inlet = MarkerInlet(info)
                     elif info.nominal_srate() != pylsl.IRREGULAR_RATE \
@@ -992,6 +995,156 @@ class LSLapps():
 
     def stop_trans(self):
         self.stop()
+
+    def close_connection(self):
+        self._stream_checker_exit.set()
+        if self.stream_checker_threading.is_alive():
+            self.stream_checker_threading.join(timeout=1)
+
+
+class BrainProductsRDA(BaseAmplifier):
+    """Amplifier implementation for Brain Products Recorder RDA streams.
+
+    BrainVision Recorder commonly exposes Remote Data Access on local TCP ports:
+    51244 for 32-bit float data and 51234 for 16-bit data.
+    """
+
+    _GUID = bytes.fromhex("8e45584396c9864caf4a98bbf6c91450")
+
+    def __init__(
+        self,
+        device_address: Tuple[str, int] = ("127.0.0.1", 51244),
+        timeout: float = 3.0,
+    ):
+        super().__init__()
+        self.device_address = device_address
+        self.timeout = timeout
+        self.tcp_link = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self.num_chans = None
+        self.srate = None
+        self.channel_names = []
+        self.resolutions = None
+
+    def connect_tcp(self):
+        self.tcp_link.connect(self.device_address)
+        self.tcp_link.settimeout(self.timeout)
+
+    def _recv(self, num_bytes):
+        fragments = []
+        b_count = 0
+        while b_count < num_bytes:
+            chunk = self.tcp_link.recv(num_bytes - b_count)
+            if not chunk:
+                raise ConnectionError("BrainProductsRDA socket closed")
+            b_count += len(chunk)
+            fragments.append(chunk)
+        return b"".join(fragments)
+
+    def _recv_message(self):
+        b_header = self._recv(24)
+        if b_header[:16] != self._GUID:
+            raise ValueError("Invalid BrainProductsRDA packet header")
+        msg_size, msg_type = struct.unpack("<II", b_header[16:24])
+        payload = self._recv(msg_size - 24)
+        return msg_type, payload
+
+    def _parse_names(self, raw):
+        names = raw.decode("utf-8", errors="replace").split("\x00")
+        return [name for name in names if name]
+
+    def _parse_start(self, payload):
+        self.num_chans = struct.unpack("<I", payload[:4])[0]
+        sampling_interval_us = struct.unpack("<d", payload[4:12])[0]
+        self.srate = 1e6 / sampling_interval_us
+        res_end = 12 + 8 * self.num_chans
+        self.resolutions = np.asarray(
+            struct.unpack("<{}d".format(self.num_chans), payload[12:res_end])
+        )
+        self.channel_names = self._parse_names(payload[res_end:])
+
+    def _marker_to_label(self, marker_type, marker_desc):
+        text = "{} {}".format(marker_type, marker_desc)
+        digits = []
+        for char in text:
+            if char.isdigit():
+                digits.append(char)
+            elif digits:
+                break
+        return int("".join(digits)) if digits else 0
+
+    def _parse_markers(self, raw, marker_count):
+        markers = []
+        offset = 0
+        for _ in range(marker_count):
+            if offset + 16 > len(raw):
+                break
+            marker_size, position, points, channel = struct.unpack(
+                "<IIIi", raw[offset: offset + 16]
+            )
+            fields = self._parse_names(raw[offset + 16: offset + marker_size])
+            marker_type = fields[0] if len(fields) > 0 else ""
+            marker_desc = fields[1] if len(fields) > 1 else ""
+            markers.append(
+                {
+                    "position": position,
+                    "points": points,
+                    "channel": channel,
+                    "label": self._marker_to_label(marker_type, marker_desc),
+                }
+            )
+            offset += marker_size
+        return markers
+
+    def _parse_data(self, msg_type, payload):
+        if self.num_chans is None:
+            return []
+
+        _, points, marker_count = struct.unpack("<III", payload[:12])
+        if msg_type == 2:
+            dtype = np.int16
+            data_bytes = self.num_chans * points * 2
+        else:
+            dtype = np.float32
+            data_bytes = self.num_chans * points * 4
+
+        data_start = 12
+        data_end = data_start + data_bytes
+        eeg = np.frombuffer(payload[data_start:data_end], dtype=dtype)
+        eeg = eeg.reshape(points, self.num_chans).astype(np.float64)
+        if msg_type == 2 and self.resolutions is not None:
+            eeg = eeg * self.resolutions.reshape(1, -1)
+
+        trigger = np.zeros((points, 1))
+        markers = self._parse_markers(payload[data_end:], marker_count)
+        for marker in markers:
+            position = marker["position"]
+            if 0 <= position < points:
+                trigger[position, 0] = marker["label"]
+
+        return np.hstack((eeg, trigger)).tolist()
+
+    def recv(self):
+        while True:
+            msg_type, payload = self._recv_message()
+            if msg_type == 1:
+                self._parse_start(payload)
+                continue
+            if msg_type in (2, 4):
+                return self._parse_data(msg_type, payload)
+            if msg_type == 3:
+                return []
+
+    def start_trans(self):
+        time.sleep(1e-2)
+        self.start()
+
+    def stop_trans(self):
+        self.stop()
+
+    def close_connection(self):
+        if self.tcp_link:
+            self.tcp_link.close()
+            self.tcp_link = None
 
 
 class HTOnlineSystem(BaseAmplifier):
